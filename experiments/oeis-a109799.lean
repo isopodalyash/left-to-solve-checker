@@ -22,7 +22,7 @@ private def excludes (p : ℕ) : Bool :=
 set_option exponentiation.threshold 2204 in
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 0 in
-private theorem certificate : (List.range 2204).all excludes = true := by decide
+private theorem certificate : (List.range 2204).all excludes = true := by decide +kernel
 
 /-- The Mersenne and Wagstaff numbers cannot both be prime for prime exponents in this interval. -/
 theorem upperBoundThrough2203 {p : ℕ} (hp : p.Prime) (hBound : p ≤ 2203)
