@@ -1,0 +1,119 @@
+name: Left to Solve preflight
+
+on:
+  push:
+    branches: ['preflight/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OMA_FC: /mnt/oma/fc
+      ELAN_HOME: /mnt/oma/elan
+      OMA_CHECKER_COMMIT: 091789b4992224e00e913cbefa9b8f8647f5d2be
+    steps:
+      - name: Check out the candidate branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /proofs/
+          sparse-checkout-cone-mode: false
+
+      - name: Check out the official checker
+        uses: actions/checkout@v4
+        with:
+          repository: lefttosolve2/open-math-agents
+          ref: ${{ env.OMA_CHECKER_COMMIT }}
+          path: checker
+          persist-credentials: false
+          sparse-checkout: |
+            /tools/
+            /data/
+            /statements/
+            /reductions/
+          sparse-checkout-cone-mode: false
+
+      - name: Read the candidate and run the upstream linter
+        working-directory: checker
+        run: |
+          id=${GITHUB_REF_NAME#preflight/}
+          controls=0
+          if [[ "$id" == controls || "$GITHUB_REF_NAME" == main ]]; then
+            id=AgohGiuga.agoh_giuga.variants.equivalence
+            controls=1
+            echo 'OMA_CONTROLS=1' >> "$GITHUB_ENV"
+          fi
+          [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]]
+          proof="proofs/$id.lean"
+          mkdir -p proofs
+          if [[ "$controls" == 1 ]]; then
+            git show "HEAD:$proof" > "$proof"
+          else
+            git -C "$GITHUB_WORKSPACE" show "HEAD:$proof" > "$proof"
+          fi
+          python3 -I tools/lint.py "$proof" data/catalog.json
+          echo "OMA_PROOF=$proof" >> "$GITHUB_ENV"
+
+      - name: Fetch the pinned Lean environment
+        working-directory: checker
+        run: |
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              sleep "$((attempt * 10))"
+            done
+            return 1
+          }
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/oma
+          pin=$(python3 -I -c 'import json; print(json.load(open("data/catalog.json"))["meta"]["upstreamCommit"])')
+          git init -q "$OMA_FC"
+          git -C "$OMA_FC" remote add origin https://github.com/google-deepmind/formal-conjectures.git
+          retry git -C "$OMA_FC" fetch -q --depth 1 origin "$pin"
+          git -C "$OMA_FC" checkout -q --detach FETCH_HEAD
+          printf 'Checker commit: %s\nFormal Conjectures commit: %s\n' "$(git rev-parse HEAD)" "$pin"
+          cat "$OMA_FC/lean-toolchain"
+          grep -Fx 'leanprover/lean4:v4.33.1' "$OMA_FC/lean-toolchain"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none --no-modify-path
+          echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
+          cd "$OMA_FC"
+          retry "$ELAN_HOME/bin/lake" exe cache get
+          "$ELAN_HOME/bin/lake" env lean --version
+
+      - name: Run the official checker on the proof
+        working-directory: checker
+        run: |
+          sha256sum "$OMA_PROOF"
+          rc=0
+          tools/check.sh "$OMA_PROOF" verdict.json || rc=$?
+          cat verdict.json
+          python3 -I -c 'import json,sys; sys.exit(0 if json.load(open("verdict.json")).get("verdict") == "accepted" else 1)'
+          exit "$rc"
+
+      - name: Confirm the checker rejects an invalid proof
+        if: env.OMA_CONTROLS == '1'
+        working-directory: checker
+        run: |
+          python3 -I - "$OMA_PROOF" <<'PY'
+          import pathlib, sys
+          proof = pathlib.Path(sys.argv[1])
+          declaration = 'theorem OMA.solution : type_of% @AgohGiuga.agoh_giuga.variants.equivalence :='
+          text = proof.read_text(encoding='utf-8')
+          before, marker, _ = text.partition(declaration)
+          if not marker or text.count(declaration) != 1:
+              raise SystemExit('Positive control declaration changed. Review the control before running it.')
+          proof.write_text(before + marker + ' by\n  exact False.elim True.intro\n', encoding='utf-8')
+          PY
+          python3 -I tools/lint.py "$OMA_PROOF" data/catalog.json
+          sha256sum "$OMA_PROOF"
+          rc=0
+          tools/check.sh "$OMA_PROOF" negative-verdict.json || rc=$?
+          cat negative-verdict.json
+          [[ "$rc" == 1 ]]
+          python3 -I -c 'import json; d=json.load(open("negative-verdict.json")); assert d["verdict"] == "rejected" and d["reason"] == "does not compile"'
