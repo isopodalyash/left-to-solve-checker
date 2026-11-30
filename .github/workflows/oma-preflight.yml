@@ -2,7 +2,7 @@ name: Left to Solve preflight
 
 on:
   push:
-    branches: ['preflight/**']
+    branches: ['preflight/**', 'experiments/**']
   workflow_dispatch:
 
 permissions:
@@ -23,6 +23,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /proofs/
+            /experiments/
           sparse-checkout-cone-mode: false
 
       - name: Check out the official checker
@@ -42,6 +43,14 @@ jobs:
       - name: Read the candidate and run the upstream linter
         working-directory: checker
         run: |
+          if [[ "$GITHUB_REF_NAME" == experiments/* ]]; then
+            id=${GITHUB_REF_NAME#experiments/}
+            [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]]
+            source="$RUNNER_TEMP/Experiment.lean"
+            git -C "$GITHUB_WORKSPACE" show "HEAD:experiments/$id.lean" > "$source"
+            echo "OMA_EXPERIMENT=$source" >> "$GITHUB_ENV"
+            exit 0
+          fi
           id=${GITHUB_REF_NAME#preflight/}
           controls=0
           if [[ "$id" == controls || "$GITHUB_REF_NAME" == main ]]; then
@@ -87,6 +96,7 @@ jobs:
           "$ELAN_HOME/bin/lake" env lean --version
 
       - name: Run the official checker on the proof
+        if: env.OMA_EXPERIMENT == ''
         working-directory: checker
         run: |
           sha256sum "$OMA_PROOF"
@@ -95,6 +105,13 @@ jobs:
           cat verdict.json
           python3 -I -c 'import json,sys; sys.exit(0 if json.load(open("verdict.json")).get("verdict") == "accepted" else 1)'
           exit "$rc"
+
+      - name: Elaborate standalone research lemmas on pinned Lean
+        if: env.OMA_EXPERIMENT != ''
+        run: |
+          cd "$OMA_FC"
+          sha256sum "$OMA_EXPERIMENT"
+          lake env lean "$OMA_EXPERIMENT"
 
       - name: Confirm the checker rejects an invalid proof
         if: env.OMA_CONTROLS == '1'
