@@ -2,45 +2,27 @@ import Mathlib
 
 namespace MersenneChen
 
-open LucasLehmer.norm_num_ext (sModNat sModNat_eq_sMod)
-
-private def wagstaffFactor : ℕ → ℕ
-  | 521 => 501203
-  | 607 => 115331
-  | 1279 => 706009
-  | 2203 => 13219
-  | _ => 1
-
-private def excludes (p : ℕ) : Bool :=
-  if p ≤ 127 ∨ ¬ p.Prime then true
-  else
-    let d := wagstaffFactor p
-    let w := (2 ^ p + 1) / 3
-    if 1 < d ∧ d < w ∧ d ∣ w then true
-    else decide (sModNat (2 ^ p - 1) (p - 2) ≠ 0)
-
 set_option exponentiation.threshold 2204 in
-set_option maxRecDepth 32768 in
+set_option maxRecDepth 8192 in
 set_option maxHeartbeats 0 in
-private theorem certificate : (List.range 2204).all excludes = true := by decide +kernel
-
 /-- The Mersenne and Wagstaff numbers cannot both be prime for prime exponents in this interval. -/
 theorem upperBoundThrough2203 {p : ℕ} (hp : p.Prime) (hBound : p ≤ 2203)
     (hMersenne : (2 ^ p - 1).Prime) (hWagstaff : ((2 ^ p + 1) / 3).Prime) : p ≤ 127 := by
   by_contra hLarge
-  have checked := List.all_eq_true.mp certificate p (List.mem_range.mpr (by omega))
-  have noFactor : ¬ (1 < wagstaffFactor p ∧ wagstaffFactor p < (2 ^ p + 1) / 3 ∧
-      wagstaffFactor p ∣ (2 ^ p + 1) / 3) := by
-    intro ⟨hOne, hLt, hDvd⟩
-    rcases hWagstaff.eq_one_or_self_of_dvd _ hDvd with hEq | hEq <;> omega
-  have nonzero : sModNat (2 ^ p - 1) (p - 2) ≠ 0 := by
-    simpa [excludes, hLarge, hp, noFactor] using checked
-  have zero : LucasLehmer.LucasLehmerTest p :=
-    lucas_lehmer_necessity p (by omega) hMersenne
-  rw [LucasLehmer.LucasLehmerTest, LucasLehmer.residue_eq_zero_iff_sMod_eq_zero p (by omega),
-    ← sModNat_eq_sMod p _ (by omega)] at zero
-  exact nonzero (by exact_mod_cast zero)
-
+  have lower : 128 ≤ p := by omega
+  have test := lucas_lehmer_necessity p (by omega) hMersenne
+  have f521 : 501203 ∣ (2 ^ (521 : ℕ) + 1) / 3 := by decide +kernel
+  have f607 : 115331 ∣ (2 ^ (607 : ℕ) + 1) / 3 := by decide +kernel
+  have f1279 : 706009 ∣ (2 ^ (1279 : ℕ) + 1) / 3 := by decide +kernel
+  have f2203 : 13219 ∣ (2 ^ (2203 : ℕ) + 1) / 3 := by decide +kernel
+  interval_cases p <;>
+    first
+    | (norm_num at hp; done)
+    | (norm_num at test; done)
+    | (rcases hWagstaff.eq_one_or_self_of_dvd _ f521 with h | h <;> norm_num at h)
+    | (rcases hWagstaff.eq_one_or_self_of_dvd _ f607 with h | h <;> norm_num at h)
+    | (rcases hWagstaff.eq_one_or_self_of_dvd _ f1279 with h | h <;> norm_num at h)
+    | (rcases hWagstaff.eq_one_or_self_of_dvd _ f2203 with h | h <;> norm_num at h)
 private theorem pow_four_eq_one_of_divisor {r p : ℕ}
     (hd : r ∣ 2 ^ p - 1 ∨ r ∣ 2 ^ p + 1) : (4 : ZMod r) ^ p = 1 := by
   have hTwo : (2 : ZMod r) ^ p = 1 ∨ (2 : ZMod r) ^ p = -1 := by
@@ -87,5 +69,5 @@ theorem primeExponentUnique {r p q : ℕ} (hr : 3 < r) (hp : p.Prime) (hq : q.Pr
 
 end MersenneChen
 
-#print axioms MersenneChen.upperBoundThrough2203
 #print axioms MersenneChen.primeExponentUnique
+#print axioms MersenneChen.upperBoundThrough2203
