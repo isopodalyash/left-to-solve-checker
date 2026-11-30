@@ -19,7 +19,8 @@ private def excludes (p : ℕ) : Bool :=
     if 1 < d ∧ d < w ∧ d ∣ w then true
     else decide (sModNat (2 ^ p - 1) (p - 2) ≠ 0)
 
-set_option maxRecDepth 16384 in
+set_option exponentiation.threshold 2204 in
+set_option maxRecDepth 32768 in
 set_option maxHeartbeats 0 in
 private theorem certificate : (List.range 2204).all excludes = true := by decide
 
@@ -77,7 +78,7 @@ theorem primeExponentUnique {r p q : ℕ} (hr : 3 < r) (hp : p.Prime) (hq : q.Pr
     have hFour : (4 : ZMod r) = 1 := by simpa [h] using pow_orderOf_eq_one (4 : ZMod r)
     have hThree : (↑(3 : ℕ) : ZMod r) = 0 := by
       have hIdentity : (↑(3 : ℕ) : ZMod r) = 4 - 1 := by norm_num
-      simp [hIdentity, hFour]
+      exact hIdentity.trans (sub_eq_zero.mpr hFour)
     have hDvd := (ZMod.natCast_eq_zero_iff _ _).mp hThree
     exact (not_le_of_gt hr) (Nat.le_of_dvd (by decide) hDvd)
   have hP := (Nat.dvd_prime hp).mp (orderOf_dvd_of_pow_eq_one (lift hpThree h₁))
